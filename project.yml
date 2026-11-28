@@ -21,7 +21,10 @@ settings:
     # TODO: Set DEVELOPMENT_TEAM to your Apple Developer Team ID before signing builds.
     DEVELOPMENT_TEAM: ""
     # TODO: Replace com.example to match your bundleIdPrefix after setting DEVELOPMENT_TEAM.
-    OWGHAT_APP_GROUP: $(TeamIdentifierPrefix)com.example.owghat
+    # The ".shared" suffix keeps the group distinct from the app's bundle ID when the Team ID
+    # prefix is empty (unsigned or ad-hoc builds); a defaults suite named after the app's own
+    # bundle ID is rejected by Foundation.
+    OWGHAT_APP_GROUP: $(TeamIdentifierPrefix)com.example.owghat.shared
 
 targets:
   Owghat:

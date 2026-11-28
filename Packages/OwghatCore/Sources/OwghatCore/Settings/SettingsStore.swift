@@ -48,11 +48,14 @@ public final class SettingsStore: @unchecked Sendable {
         if let customDirectoryURL {
             self.isUsingSharedContainer = false
             baseDirectory = customDirectoryURL
-        } else if let groupURL = FileManager.default.containerURL(
+        } else if let groupDirectory = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: appGroupIdentifier
-        ) {
+        )?.appendingPathComponent(AppConfig.appSupportDirectoryName, isDirectory: true),
+            Self.canWrite(to: groupDirectory) {
+            // A container URL alone proves nothing: without a Team ID signature macOS hands out
+            // the path but blocks writes, so only a successful probe write counts as shared.
             self.isUsingSharedContainer = true
-            baseDirectory = groupURL.appendingPathComponent(AppConfig.appSupportDirectoryName, isDirectory: true)
+            baseDirectory = groupDirectory
         } else {
             self.isUsingSharedContainer = false
             Self.logUnavailableContainerOnce(appGroupIdentifier: appGroupIdentifier)
@@ -151,12 +154,25 @@ public final class SettingsStore: @unchecked Sendable {
         return try decoder.decode(AppSettings.self, from: data)
     }
 
+    /// Whether `directory` can be created and written to, checked with a throwaway probe file.
+    static func canWrite(to directory: URL) -> Bool {
+        let probeURL = directory.appendingPathComponent(".write-probe")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data().write(to: probeURL, options: .atomic)
+            try? FileManager.default.removeItem(at: probeURL)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private static func logUnavailableContainerOnce(appGroupIdentifier: String) {
         guard loggedGroupTracker.markLoggedIfNeeded(appGroupIdentifier) else { return }
 
         #if canImport(OSLog)
         logger.warning(
-            "Shared App Group container '\(appGroupIdentifier, privacy: .public)' is unavailable; falling back to local Application Support."
+            "Shared App Group container '\(appGroupIdentifier, privacy: .public)' is unavailable or not writable; falling back to local Application Support."
         )
         #endif
     }

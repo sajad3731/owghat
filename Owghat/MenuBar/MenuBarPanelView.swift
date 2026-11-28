@@ -184,13 +184,18 @@ struct MenuBarPanelView: View {
                         .padding(.top, 4)
                     }
 
-                    prayerRowView(row: row)
+                    prayerRowView(row: row, isDeepLinked: row.id == deepLinkedRowID(in: schedule))
                 }
             }
         }
     }
 
-    private func prayerRowView(row: PanelPrayerRow) -> some View {
+    /// Row opened from a widget prayer link, highlighted briefly.
+    private func deepLinkedRowID(in schedule: PanelSchedule) -> String? {
+        appState.selectedDeepLinkPrayer.flatMap { schedule.rowID(highlighting: $0) }
+    }
+
+    private func prayerRowView(row: PanelPrayerRow, isDeepLinked: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: row.prayer.symbolName)
                 .frame(width: 18)
@@ -221,6 +226,12 @@ struct MenuBarPanelView: View {
             row.state == .next ? appState.accentColor.opacity(0.12) : Color.clear,
             in: RoundedRectangle(cornerRadius: 7, style: .continuous)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(appState.accentColor, lineWidth: 1.5)
+                .opacity(isDeepLinked ? 1 : 0)
+        )
+        .animation(.easeOut(duration: 0.3), value: isDeepLinked)
         .opacity(row.state == .passed ? 0.58 : 1.0)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(row.accessibilityLabel)

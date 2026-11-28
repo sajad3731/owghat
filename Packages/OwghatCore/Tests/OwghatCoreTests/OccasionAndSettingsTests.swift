@@ -78,4 +78,21 @@ struct OccasionAndSettingsTests {
         let imported = try store.importJSON(from: exportedData)
         #expect(imported == settings)
     }
+
+    @Test("Shared container counts only when a probe write succeeds")
+    func containerWriteProbe() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("owghat-probe-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let writable = root.appendingPathComponent("Owghat", isDirectory: true)
+        #expect(SettingsStore.canWrite(to: writable))
+        #expect(!FileManager.default.fileExists(atPath: writable.appendingPathComponent(".write-probe").path))
+
+        let locked = root.appendingPathComponent("Locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+        #expect(!SettingsStore.canWrite(to: locked.appendingPathComponent("Owghat", isDirectory: true)))
+    }
 }

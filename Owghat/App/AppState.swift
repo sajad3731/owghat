@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import OwghatCore
 import ServiceManagement
 import SwiftUI
@@ -53,6 +54,11 @@ final class AppState {
     private var refreshBackoff = RefreshBackoff()
     private var refreshCoalescer = RefreshCoalescer()
     private var lastWidgetFingerprint: WidgetFingerprint?
+    private var deepLinkHighlightTask: Task<Void, Never>?
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? AppConfig.appBundleIdentifier,
+        category: "AppState"
+    )
 
     init(
         settingsStore: SettingsStore = SettingsStore(),
@@ -121,11 +127,18 @@ final class AppState {
 
     func handleWidgetURL(_ url: URL) {
         guard let deepLink = WidgetDeepLink(url: url) else { return }
+        deepLinkHighlightTask?.cancel()
         switch deepLink {
         case .panel:
             selectedDeepLinkPrayer = nil
         case .prayer(let prayer):
             selectedDeepLinkPrayer = prayer
+            // The highlight only points the eye at the tapped row, so it fades on its own.
+            deepLinkHighlightTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                self?.selectedDeepLinkPrayer = nil
+            }
         }
     }
 
@@ -254,12 +267,15 @@ final class AppState {
                 tomorrowSchedule: tomorrow,
                 upcomingOccasions: Array(upcomingOccasions.prefix(6).map(\.occasion))
             )
-            if (try? settingsStore.saveWidgetSnapshot(snapshot)) != nil {
+            do {
+                try settingsStore.saveWidgetSnapshot(snapshot)
                 let nextFingerprint = WidgetFingerprint(snapshot: snapshot, settings: settings)
                 if WidgetReloadPolicy.shouldReload(previous: lastWidgetFingerprint, next: nextFingerprint) {
                     lastWidgetFingerprint = nextFingerprint
                     WidgetCenter.shared.reloadAllTimelines()
                 }
+            } catch {
+                Self.logger.error("Saving the widget snapshot failed: \(error.localizedDescription, privacy: .public)")
             }
 
             scheduler.arm(
