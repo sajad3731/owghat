@@ -326,4 +326,41 @@ struct PanelScheduleAndHeaderTests {
         #expect(backoff.failureCount == 0)
         #expect(backoff.canRetry(at: t0))
     }
+
+    @Test("Deep-linked prayer highlights its next occurrence, else its first, else nothing")
+    func deepLinkHighlightRow() throws {
+        let today = try calculator.calculate(
+            for: DateComponents(year: 2025, month: 3, day: 21),
+            location: .tehran,
+            timeZone: tehranTZ,
+            method: .tehran
+        )
+        let tomorrow = try calculator.calculate(
+            for: DateComponents(year: 2025, month: 3, day: 22),
+            location: .tehran,
+            timeZone: tehranTZ,
+            method: .tehran
+        )
+        let panel = PanelSchedule.build(
+            todaySchedule: today,
+            tomorrowSchedule: tomorrow,
+            visiblePrayers: [.fajr, .sunrise, .dhuhr, .maghrib, .isha],
+            now: makeDate(year: 2025, month: 3, day: 21, hour: 21, minute: 0, timeZone: tehranTZ),
+            timeZone: tehranTZ,
+            language: .english,
+            usePersianDigits: false
+        )
+
+        let tomorrowFajr = panel.rows.first { $0.prayer == .fajr && $0.isTomorrow }
+        #expect(tomorrowFajr != nil)
+        #expect(panel.rowID(highlighting: .fajr) == tomorrowFajr?.id)
+
+        // Today's Dhuhr has passed at 21:00: tomorrow's row wins when listed, otherwise today's.
+        let todayDhuhr = panel.rows.first { $0.prayer == .dhuhr && !$0.isTomorrow }
+        let tomorrowDhuhr = panel.rows.first { $0.prayer == .dhuhr && $0.isTomorrow }
+        #expect(todayDhuhr?.state == .passed)
+        #expect(panel.rowID(highlighting: .dhuhr) == (tomorrowDhuhr?.id ?? todayDhuhr?.id))
+
+        #expect(panel.rowID(highlighting: .imsak) == nil)
+    }
 }

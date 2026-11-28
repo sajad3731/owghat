@@ -262,3 +262,12 @@ public struct PanelSchedule: Sendable, Equatable {
         return parts.joined(separator: separator)
     }
 }
+
+extension PanelSchedule {
+    /// Row to highlight for a deep-linked prayer: its first occurrence that has not passed,
+    /// otherwise its first occurrence. `nil` when the prayer is not shown.
+    public func rowID(highlighting prayer: Prayer) -> String? {
+        rows.first { $0.prayer == prayer && $0.state != .passed }?.id
+            ?? rows.first { $0.prayer == prayer }?.id
+    }
+}

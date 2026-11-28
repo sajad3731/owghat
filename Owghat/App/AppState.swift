@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import OwghatCore
 import ServiceManagement
 import SwiftUI
@@ -36,6 +37,7 @@ final class AppState {
     var launchAtLoginError: String?
     var notificationAuthorizationStatus: UNAuthorizationStatus = .notDetermined
     var openMainWindowCounter: Int = 0
+    var selectedDeepLinkPrayer: Prayer?
 
     private let settingsStore: SettingsStore
     private let provider: any PrayerTimesProvider
@@ -51,6 +53,12 @@ final class AppState {
     private var retryRefreshTask: Task<Void, Never>?
     private var refreshBackoff = RefreshBackoff()
     private var refreshCoalescer = RefreshCoalescer()
+    private var lastWidgetFingerprint: WidgetFingerprint?
+    private var deepLinkHighlightTask: Task<Void, Never>?
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? AppConfig.appBundleIdentifier,
+        category: "AppState"
+    )
 
     init(
         settingsStore: SettingsStore = SettingsStore(),
@@ -111,6 +119,27 @@ final class AppState {
 
     var accentColor: Color {
         Color(owghatHex: settings.accentColorHex)
+    }
+
+    var isUsingSharedWidgetContainer: Bool {
+        settingsStore.isUsingSharedContainer
+    }
+
+    func handleWidgetURL(_ url: URL) {
+        guard let deepLink = WidgetDeepLink(url: url) else { return }
+        deepLinkHighlightTask?.cancel()
+        switch deepLink {
+        case .panel:
+            selectedDeepLinkPrayer = nil
+        case .prayer(let prayer):
+            selectedDeepLinkPrayer = prayer
+            // The highlight only points the eye at the tapped row, so it fades on its own.
+            deepLinkHighlightTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                self?.selectedDeepLinkPrayer = nil
+            }
+        }
     }
 
     func dismissStatusMessage() {
@@ -238,8 +267,16 @@ final class AppState {
                 tomorrowSchedule: tomorrow,
                 upcomingOccasions: Array(upcomingOccasions.prefix(6).map(\.occasion))
             )
-            try? settingsStore.saveWidgetSnapshot(snapshot)
-            WidgetCenter.shared.reloadAllTimelines()
+            do {
+                try settingsStore.saveWidgetSnapshot(snapshot)
+                let nextFingerprint = WidgetFingerprint(snapshot: snapshot, settings: settings)
+                if WidgetReloadPolicy.shouldReload(previous: lastWidgetFingerprint, next: nextFingerprint) {
+                    lastWidgetFingerprint = nextFingerprint
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            } catch {
+                Self.logger.error("Saving the widget snapshot failed: \(error.localizedDescription, privacy: .public)")
+            }
 
             scheduler.arm(
                 schedules: [yesterday, today, tomorrow, dayAfter],
